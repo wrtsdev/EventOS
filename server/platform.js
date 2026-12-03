@@ -24,16 +24,18 @@ function wrap(fn) {
 }
 const num = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v == null ? v : Number(v)]));
 
+/** Gate 1: platform administrator (others get a plain 404). Gate 2: two-step verification on this session. */
+export function platformGate(req, res, next) {
+  if (!req.user?.isPlatformAdmin) return res.status(404).json({ error: 'Not found.' });
+  if (!req.user.mfaEnabled) return res.status(403).json({ error: 'Turn on two-step verification to use the admin center.', code: 'mfa_enrollment_required' });
+  if (!req.user.mfaVerified) return res.status(403).json({ error: 'Sign in again with two-step verification to use the admin center.', code: 'mfa_required' });
+  next();
+}
+
 export function platformRouter(db, cfg, outbox) {
   const r = Router();
 
-  // Gate 1: platform administrator. Gate 2: two-step verification on this session.
-  r.use((req, res, next) => {
-    if (!req.user?.isPlatformAdmin) return res.status(404).json({ error: 'Not found.' });
-    if (!req.user.mfaEnabled) return res.status(403).json({ error: 'Turn on two-step verification to use the admin center.', code: 'mfa_enrollment_required' });
-    if (!req.user.mfaVerified) return res.status(403).json({ error: 'Sign in again with two-step verification to use the admin center.', code: 'mfa_required' });
-    next();
-  });
+  r.use(platformGate);
   const masterOnly = (req, res, next) => (req.user.isMaster ? next() : res.status(403).json({ error: 'Only the master administrator can do this.' }));
 
   async function ownerInvite({ orgId, orgName, email, by }) {

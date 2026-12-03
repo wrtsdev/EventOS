@@ -8,6 +8,7 @@ import { api } from '../api.js';
 import { ROLES } from '../domain/access.js';
 import { Card, Stat, formatDate } from '../components/ui.jsx';
 import Organizations from './admin/Organizations.jsx';
+import Challenges from './admin/Challenges.jsx';
 
 const STATE_LABELS = {
   unverified: 'Unverified', pending_approval: 'Pending approval', info_required: 'Info requested', approved: 'Approved',
@@ -486,6 +487,7 @@ const TABS = [
   ['requests', 'Requests'],
   ['accounts', 'Accounts'],
   ['orgs', 'Organizations'],
+  ['challenges', 'Challenges'],
   ['emails', 'Email delivery'],
   ['activity', 'Activity'],
   ['inventory', 'Data inventory', true],
@@ -520,7 +522,7 @@ export default function Admin() {
       <header className="page-head">
         <div className="eyebrow">We Run These Streetz · {isMaster ? 'Master administrator' : 'Administrator'}</div>
         <h1>Admin center</h1>
-        <p className="lede">Account approvals, organizations, email delivery and platform activity. Every figure comes from live records.</p>
+        <p className="lede">Account approvals, organizations, WISDOM challenges, email delivery and platform activity. Every figure comes from live records.</p>
       </header>
 
       {gate === null && <p className="muted">Loading…</p>}
@@ -540,6 +542,7 @@ export default function Admin() {
           {tab === 'requests' && <Requests isMaster={isMaster} initialId={reviewId} onChanged={load} />}
           {tab === 'accounts' && <Accounts isMaster={isMaster} meId={me?.user?.id} />}
           {tab === 'orgs' && <Organizations />}
+          {tab === 'challenges' && <Challenges />}
           {tab === 'emails' && <Emails />}
           {tab === 'activity' && <Activity />}
           {tab === 'inventory' && isMaster && <Inventory />}

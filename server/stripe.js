@@ -46,6 +46,21 @@ export async function createCheckoutSession(secret, o, opts) {
   }, opts);
 }
 
+/** Checkout for a challenge order: one line for the order total (after any code). */
+export async function createChallengeCheckout(secret, o, opts) {
+  return stripeRequest(secret, '/checkout/sessions', {
+    mode: 'payment',
+    customer_email: o.email,
+    client_reference_id: o.orderId,
+    success_url: o.successUrl,
+    cancel_url: o.cancelUrl,
+    expires_at: Math.floor(Date.now() / 1000) + 60 * 60,
+    metadata: { kind: 'challenge_order', order_id: o.orderId },
+    payment_intent_data: { metadata: { kind: 'challenge_order', order_id: o.orderId } },
+    line_items: { 0: { price_data: { currency: 'usd', unit_amount: o.amountCents, product_data: { name: o.title, description: o.description || undefined } }, quantity: 1 } },
+  }, opts);
+}
+
 /** Verifies a Stripe-Signature header (v1 scheme) against the raw body. */
 export function verifyStripeSignature(rawBody, header, secret, toleranceSec = 300, now = Date.now()) {
   if (!header || !secret) return false;
