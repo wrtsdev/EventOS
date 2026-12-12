@@ -21,7 +21,7 @@
   "dependencies": {
     "@capacitor/app": "8.1.2",
     "@capacitor/browser": "8.0.5",
-    "@capacitor/core": "8.6.3",
+    "@capacitor/core": "8.7.0",
     "@capacitor/filesystem": "8.1.5",
     "@capacitor/ios": "8.7.0",
     "@capacitor/share": "8.0.3",
@@ -41,10 +41,11 @@
     "vite": "6.4.5"
   },
   "overrides": {
-    "esbuild": "0.28.1"
+    "esbuild": "0.28.1",
+    "tar": "8.1.7"
   },
   "devDependencies": {
-    "@capacitor/cli": "8.6.3"
+    "@capacitor/cli": "8.7.0"
   },
   "license": "UNLICENSED"
 }
