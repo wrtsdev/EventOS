@@ -11,6 +11,7 @@ import { participantsRouter, publicRouter } from './participants.js';
 import { integrationsRouter, webhookRouter } from './integrations.js';
 import { platformRouter } from './platform.js';
 import { seoPages } from './seo.js';
+import { challengePublicRouter, householdRouter, challengeAdminRouter, challengeCheckoutHandler } from './challenges.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -42,10 +43,14 @@ export function createApp({ db, cfg, mailer, outbox, fetchImpl }) {
     }
   });
 
-  app.use('/api/webhooks', webhookRouter(db, cfg));
+  app.use('/api/webhooks', webhookRouter(db, cfg, { onChallengeCheckout: challengeCheckoutHandler(db, cfg, outbox) }));
+  app.use('/api/public/challenges', challengePublicRouter(db, cfg, outbox, { fetchImpl }));
   app.use('/api/public', publicRouter(db, cfg, { fetchImpl }));
+  // Households (parents, guardians, adult readers) have their own sign-in, separate from staff accounts.
+  app.use('/api/household', householdRouter(db, cfg, outbox, { fetchImpl }));
   app.use('/api', sessionMiddleware(db));
   app.use('/api/auth', authRouter(db, cfg, outbox));
+  app.use('/api/platform/challenges', challengeAdminRouter(db, cfg, outbox));
   app.use('/api/platform', platformRouter(db, cfg, outbox));
   app.use('/api', integrationsRouter(db, cfg, { fetchImpl: fetchImpl ?? fetch }));
   app.use('/api', participantsRouter(db, cfg));

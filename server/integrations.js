@@ -63,9 +63,16 @@ async function hs(token, path, body, fetchImpl = fetch, method = 'POST') {
   return { ok: res.ok, status: res.status, json };
 }
 
-export async function ensureHubSpotProperties(token, fetchImpl = fetch) {
+// Challenge properties. Only the adult who registered is ever sent; nothing about readers.
+export const HUBSPOT_CHALLENGE_PROPERTIES = [
+  ['wrts_wisdom_challenge', 'WRTS WISDOM challenge'],
+  ['wrts_challenge_status', 'WRTS challenge status'],
+  ['wrts_marketing_consent', 'WRTS marketing consent'],
+];
+
+export async function ensureHubSpotProperties(token, fetchImpl = fetch, list = HUBSPOT_CUSTOM_PROPERTIES) {
   const created = [];
-  for (const [name, label] of HUBSPOT_CUSTOM_PROPERTIES) {
+  for (const [name, label] of list) {
     const r = await hs(token, '/crm/v3/properties/contacts', { name, label, type: 'string', fieldType: 'text', groupName: 'contactinformation' }, fetchImpl);
     if (r.ok) created.push(name);
     else if (r.status !== 409) throw Object.assign(new Error(r.json?.message || `HubSpot returned ${r.status}`), { status: 502 });
@@ -195,7 +202,7 @@ export function integrationsRouter(db, cfg, { fetchImpl = fetch } = {}) {
 }
 
 /** Stripe webhook per organization: verifies the signature with that org's secret. */
-export function webhookRouter(db, cfg) {
+export function webhookRouter(db, cfg, { onChallengeCheckout } = {}) {
   const r = Router();
   r.post('/stripe/:orgId', async (req, res) => {
     try {
@@ -206,6 +213,11 @@ export function webhookRouter(db, cfg) {
       const first = await db.query('INSERT IGNORE INTO webhook_events (id, provider) VALUES (:id, :p)', { id: String(evt.id).slice(0, 120), p: 'stripe' });
       if (!first.affectedRows) return res.json({ received: true, duplicate: true });
       const s = evt.data?.object ?? {};
+      // Challenge orders (WISDOM challenges) carry their own kind.
+      if (s.metadata?.kind === 'challenge_order') {
+        if (onChallengeCheckout) await onChallengeCheckout({ type: evt.type, session: s, orgId: str(req.params.orgId, 40) });
+        return res.json({ received: true });
+      }
       const regId = s.client_reference_id || s.metadata?.registration_id;
       const scope = { id: regId, o: req.params.orgId };
       if (evt.type === 'checkout.session.completed' && s.payment_status === 'paid') await db.query("UPDATE registrations SET payment_status = 'paid' WHERE id = :id AND organization_id = :o", scope);

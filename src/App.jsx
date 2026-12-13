@@ -18,6 +18,8 @@ const Settings = lazy(() => import('./pages/Settings.jsx'));
 const More = lazy(() => import('./pages/More.jsx'));
 const PublicEvent = lazy(() => import('./pages/PublicEvent.jsx'));
 const Admin = lazy(() => import('./pages/Admin.jsx'));
+const PublicChallenge = lazy(() => import('./pages/PublicChallenge.jsx'));
+const Household = lazy(() => import('./pages/Household.jsx'));
 
 function Loading() {
   return <div className="page-loading" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Loading…</div>;
@@ -68,9 +70,24 @@ function publicSlug() {
   }
 }
 
+function challengeRoute() {
+  try {
+    const m = location.pathname.match(/^\/c\/([a-z0-9-]{1,120})\/?$/);
+    if (m) return { name: 'challenge', slug: m[1] };
+    if (/^\/my\/?$/.test(location.pathname)) return { name: 'household' };
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
 export default function App() {
   const slug = publicSlug();
   if (slug) return <Suspense fallback={<Loading />}><PublicEvent slug={slug} /></Suspense>;
+  // WISDOM challenges: public page and the household reading dashboard (no staff account needed).
+  const ch = challengeRoute();
+  if (ch?.name === 'challenge') return <Suspense fallback={<Loading />}><PublicChallenge slug={ch.slug} /></Suspense>;
+  if (ch?.name === 'household') return <Suspense fallback={<Loading />}><Household /></Suspense>;
   return <Organizer />;
 }
 

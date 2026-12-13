@@ -5,9 +5,28 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+
+/** Host the pool connects to, from a URI or a host setting. */
+function dbHost(dbConfig) {
+  if (dbConfig.uri) {
+    try {
+      return new URL(dbConfig.uri).hostname;
+    } catch {
+      return '';
+    }
+  }
+  return dbConfig.host || '127.0.0.1';
+}
+
 export function createPool(dbConfig) {
   const base = dbConfig.uri ? { uri: dbConfig.uri } : dbConfig;
+  // MySQL 8 accounts (caching_sha2_password) need the server's RSA key on a first
+  // sign-in without TLS. mysql2 3.26+ refuses to fetch it by default because a
+  // machine in the network path could swap the key. On the same machine
+  // (Hostinger's 127.0.0.1) there is no network path, so it is allowed there only.
   return mysql.createPool({
+    allowPublicKeyRetrieval: LOOPBACK.has(dbHost(dbConfig)),
     ...base,
     connectionLimit: 8,
     waitForConnections: true,
