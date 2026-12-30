@@ -70,7 +70,7 @@ export default function Onboarding() {
             <input id="org-coord" className="input" value={coordinator} onChange={(e) => setCoordinator(e.target.value)} placeholder="Event coordinator" />
           </div>
           <div className="field">
-            <label>Have you organized a walk or run before?</label>
+            <label>Have you organized a community event before?</label>
             <div className="seg" role="group">
               {EXPERIENCE.map((x) => (
                 <button key={x.id} aria-pressed={experience === x.id} onClick={() => setExperience(x.id)}>{x.label}</button>

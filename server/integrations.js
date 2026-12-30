@@ -10,6 +10,8 @@ import { events } from './repo.js';
 import { audit } from './audit.js';
 import { encrypt, decrypt, newId, str } from './security.js';
 import { stripeRequest, verifyStripeSignature } from './stripe.js';
+import { verifyZeffy, fetchZeffy, verifyGivebutter, fetchGivebutter, mcpClient, mapPerson } from './connectors.js';
+import { CONNECTORS, isMcpProvider } from '../src/integrations/catalog.js';
 
 const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
 
@@ -17,13 +19,19 @@ export const PROVIDERS = {
   stripe: { label: 'Stripe payments', fields: ['secretKey', 'webhookSecret'] },
   runsignup: { label: 'RunSignup', fields: ['apiKey', 'apiSecret'] },
   hubspot: { label: 'HubSpot', fields: ['accessToken'] },
+  zeffy: { label: 'Zeffy', fields: ['bearerKey'] },
+  givebutter: { label: 'Givebutter', fields: ['bearerKey'] },
 };
+
+// MCP tools EventOS may call to read people: read-only by annotation or by name.
+const READ_TOOL = /^(list|get|search|find|fetch|read|query|export|lookup)[_-]?/i;
+export const canCallTool = (tool) => Boolean(tool && (tool.readOnly || READ_TOOL.test(tool.name)));
 
 export async function getIntegration(db, cfg, orgId, provider) {
   const row = await db.one('SELECT secret_enc, settings FROM integrations WHERE organization_id = :o AND provider = :p', { o: orgId, p: provider });
   if (!row) return null;
   const secrets = JSON.parse(decrypt(cfg.appSecret, row.secret_enc));
-  return { ...secrets, secret: secrets.secretKey ?? secrets.apiKey ?? secrets.accessToken, settings: JSON.parse(row.settings || '{}') };
+  return { ...secrets, secret: secrets.secretKey ?? secrets.apiKey ?? secrets.accessToken ?? secrets.bearerKey, settings: JSON.parse(row.settings || '{}') };
 }
 
 // ---------- RunSignup ----------
@@ -100,8 +108,13 @@ export function integrationsRouter(db, cfg, { fetchImpl = fetch } = {}) {
   r.get('/integrations', wrap(async (req, res) => {
     const rows = await db.query('SELECT provider, settings, updated_at AS updatedAt FROM integrations WHERE organization_id = :o', { o: req.session.orgId });
     const byP = Object.fromEntries(rows.map((x) => [x.provider, x]));
+    const view = (id, extra) => ({ id, connected: Boolean(byP[id]), updatedAt: byP[id]?.updatedAt ?? null, settings: byP[id] ? JSON.parse(byP[id].settings || '{}') : {}, ...extra });
     res.json({
-      integrations: Object.entries(PROVIDERS).map(([id, p]) => ({ id, label: p.label, connected: Boolean(byP[id]), updatedAt: byP[id]?.updatedAt ?? null, settings: byP[id] ? JSON.parse(byP[id].settings || '{}') : {} })),
+      integrations: CONNECTORS.map((c) => view(c.id, { label: c.label, group: c.group, status: c.status, movementOnly: Boolean(c.movementOnly) })),
+      mcpServers: rows.filter((x) => isMcpProvider(x.provider)).map((x) => {
+        const st = JSON.parse(x.settings || '{}');
+        return { id: x.provider, name: st.name, url: st.url, tools: st.tools ?? [], serverName: st.serverInfo?.name ?? null, updatedAt: x.updatedAt };
+      }),
       webhookUrl: `${cfg.publicUrl}/api/webhooks/stripe/${req.session.orgId}`,
     });
   }));
@@ -113,6 +126,8 @@ export function integrationsRouter(db, cfg, { fetchImpl = fetch } = {}) {
     if (p.fields.some((f) => f !== 'webhookSecret' && !secrets[f])) return res.status(400).json({ error: 'Fill in every field.' });
     // Verify credentials before saving.
     if (req.params.provider === 'stripe') await stripeRequest(secrets.secretKey, '/balance', {}, { fetchImpl, method: 'GET' });
+    if (req.params.provider === 'zeffy') await verifyZeffy(secrets.bearerKey, fetchImpl);
+    if (req.params.provider === 'givebutter') await verifyGivebutter(secrets.bearerKey, fetchImpl);
     if (req.params.provider === 'hubspot') {
       const t = await hs(secrets.accessToken, '/crm/v3/objects/contacts?limit=1', null, fetchImpl, 'GET');
       if (!t.ok) return res.status(400).json({ error: 'HubSpot did not accept this token. It needs the crm.objects.contacts read/write and crm.schemas.contacts write scopes.' });
@@ -124,6 +139,36 @@ export function integrationsRouter(db, cfg, { fetchImpl = fetch } = {}) {
     );
     await audit(db, { orgId: req.session.orgId, userId: req.user.id, action: 'integration.connect', entity: 'integration', entityId: req.params.provider, ip: req.ip });
     res.json({ ok: true });
+  }));
+
+  // MCP servers: an organization's own tools, a vendor's MCP server, or a connector
+  // platform's. EventOS checks the server, lists its tools and stores the token encrypted.
+  const mcpOpts = { fetchImpl, allowLocalHttp: !cfg.isProd, lookup: cfg.dnsLookup };
+  r.post('/integrations/mcp', admin, wrap(async (req, res) => {
+    const name = str(req.body?.name, 60);
+    const url = str(req.body?.url, 500);
+    const token = str(req.body?.token, 2000);
+    if (!name || !url) return res.status(400).json({ error: 'Give the connection a name and the server’s address.' });
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'server';
+    const provider = `mcp:${slug}`;
+    const count = await db.one("SELECT COUNT(*) AS n FROM integrations WHERE organization_id = :o AND provider LIKE 'mcp:%' AND provider <> :p", { o: req.session.orgId, p: provider });
+    if (Number(count.n) >= 10) return res.status(400).json({ error: 'An organization can connect up to 10 MCP servers.' });
+    const { serverInfo, tools } = await mcpClient(url, token, mcpOpts).listTools();
+    const settings = { name, url, serverInfo, tools, last4: token ? [token.slice(-4)] : [] };
+    await db.query(
+      'INSERT INTO integrations (organization_id, provider, secret_enc, settings, updated_by) VALUES (:o, :p, :s, :st, :u) ON DUPLICATE KEY UPDATE secret_enc = VALUES(secret_enc), settings = VALUES(settings), updated_by = VALUES(updated_by)',
+      { o: req.session.orgId, p: provider, s: encrypt(cfg.appSecret, JSON.stringify({ token })), st: JSON.stringify(settings), u: req.user.id },
+    );
+    await audit(db, { orgId: req.session.orgId, userId: req.user.id, action: 'integration.connect', entity: 'integration', entityId: provider, detail: { host: new URL(url).host, tools: tools.length }, ip: req.ip });
+    res.json({ ok: true, id: provider, tools });
+  }));
+  r.post('/integrations/:provider/refresh', admin, wrap(async (req, res) => {
+    if (!isMcpProvider(req.params.provider)) return res.status(404).json({ error: 'Unknown integration.' });
+    const integ = await getIntegration(db, cfg, req.session.orgId, req.params.provider);
+    if (!integ) return res.status(404).json({ error: 'Not connected.' });
+    const { serverInfo, tools } = await mcpClient(integ.settings.url, integ.token, mcpOpts).listTools();
+    await db.query('UPDATE integrations SET settings = :st WHERE organization_id = :o AND provider = :p', { st: JSON.stringify({ ...integ.settings, serverInfo, tools }), o: req.session.orgId, p: req.params.provider });
+    res.json({ ok: true, tools });
   }));
 
   r.delete('/integrations/:provider', admin, wrap(async (req, res) => {
@@ -143,10 +188,15 @@ export function integrationsRouter(db, cfg, { fetchImpl = fetch } = {}) {
     const eventId = str(req.body?.eventId, 20);
     if (!/^\d+$/.test(raceId) || !/^\d+$/.test(eventId)) return res.status(400).json({ error: 'Enter the RunSignup race ID and event ID (numbers).' });
     const raw = await fetchRunSignupParticipants({ apiKey: integ.apiKey, apiSecret: integ.apiSecret, raceId, eventId }, fetchImpl);
+    const existing = new Set((await db.query("SELECT external_id FROM registrations WHERE event_id = :e AND source = 'runsignup'", { e: e.id })).map((x) => x.external_id));
     let imported = 0;
     for (const p of raw) {
       const c = runSignup.normalize(p);
-      const r2 = await db.query(
+      if (!existing.has(c.externalId)) {
+        existing.add(c.externalId);
+        imported++;
+      }
+      await db.query(
         `INSERT INTO registrations (id, organization_id, event_id, first_name, last_name, email, zip, team, referral, consent_analytics, consent_marketing, consent_partners, amount_cents, payment_status, source, external_id, created_at)
          VALUES (:id, :o, :e, :f, :l, :m, :zip, :team, :ref, 1, :cm, :cp, :amt, 'paid', 'runsignup', :x, :at)
          ON DUPLICATE KEY UPDATE team = VALUES(team), zip = VALUES(zip), consent_marketing = VALUES(consent_marketing)`,
@@ -156,11 +206,71 @@ export function integrationsRouter(db, cfg, { fetchImpl = fetch } = {}) {
           at: new Date(c.registeredAt || Date.now()),
         },
       );
-      if (r2.affectedRows === 1) imported++;
     }
     await events.save(db, req.session.orgId, { ...e, runsignup: { raceId, eventId, lastImportAt: new Date().toISOString() } }, e.version);
     await audit(db, { orgId: req.session.orgId, userId: req.user.id, action: 'import.runsignup', entity: 'event', entityId: e.id, detail: { fetched: raw.length, imported }, ip: req.ip });
     res.json({ fetched: raw.length, imported });
+  }));
+
+  // Import people from Zeffy, Givebutter or an MCP server. dryRun previews without saving.
+  r.post('/events/:id/import/:source', wrap(async (req, res, next) => {
+    const source = str(req.params.source, 30);
+    if (source === 'runsignup') return next();
+    if (!can(req.session.role, 'event.edit')) return res.status(403).json({ error: 'Your role cannot import registrations.' });
+    const e = await events.get(db, req.session.orgId, req.params.id);
+    if (!e) return res.status(404).json({ error: 'Event not found.' });
+    if (!['zeffy', 'givebutter'].includes(source) && !isMcpProvider(source)) return res.status(404).json({ error: 'Unknown source.' });
+    const integ = await getIntegration(db, cfg, req.session.orgId, source);
+    if (!integ) return res.status(400).json({ error: 'Connect this source in Integrations first.' });
+    const b = req.body ?? {};
+    let raw;
+    let link;
+    if (source === 'zeffy') {
+      const campaignId = str(b.campaignId, 80);
+      if (!/^[\w-]{3,80}$/.test(campaignId)) return res.status(400).json({ error: 'Enter the Zeffy campaign ID.' });
+      raw = await fetchZeffy(integ.bearerKey, { campaignId }, fetchImpl);
+      link = { campaignId };
+    } else if (source === 'givebutter') {
+      const ticketName = str(b.ticketName, 120);
+      raw = await fetchGivebutter(integ.bearerKey, { ticketName }, fetchImpl);
+      link = { ticketName };
+    } else {
+      const tool = (integ.settings.tools ?? []).find((t) => t.name === str(b.tool, 120));
+      if (!tool) return res.status(400).json({ error: 'Choose one of this server’s tools.' });
+      if (!canCallTool(tool)) return res.status(400).json({ error: 'EventOS only runs tools that read data (marked read-only, or named list, get, search, find…).' });
+      let args = b.args ?? {};
+      if (typeof args === 'string') {
+        try { args = args.trim() ? JSON.parse(args) : {}; } catch { return res.status(400).json({ error: 'Tool options must be JSON, like {"campaign_id": "123"}.' }); }
+      }
+      if (typeof args !== 'object' || Array.isArray(args) || JSON.stringify(args).length > 4000) return res.status(400).json({ error: 'Tool options must be a small JSON object.' });
+      raw = await mcpClient(integ.settings.url, integ.token, mcpOpts).callTool(tool.name, args);
+      link = { tool: tool.name, args };
+    }
+    const people = [];
+    const seen = new Set();
+    for (const r0 of raw.slice(0, 5000)) {
+      const p = mapPerson(r0);
+      if (!p || seen.has(p.externalId)) continue;
+      seen.add(p.externalId);
+      people.push(p);
+    }
+    const preview = { fetched: raw.length, mapped: people.length, skipped: raw.length - people.length, sample: people.slice(0, 5).map((p) => ({ firstName: p.firstName, lastInitial: p.lastName[0] ?? '', hasZip: Boolean(p.zip) })) };
+    if (b.dryRun) return res.json({ ...preview, imported: 0, dryRun: true });
+    // Count only people who weren't here before (the driver reports matched rows as affected).
+    const existing = new Set((await db.query('SELECT external_id FROM registrations WHERE event_id = :e AND source = :s', { e: e.id, s: source.slice(0, 30) })).map((x) => x.external_id));
+    let imported = 0;
+    for (const p of people) {
+      if (!existing.has(p.externalId)) imported++;
+      await db.query(
+        `INSERT INTO registrations (id, organization_id, event_id, first_name, last_name, email, zip, consent_analytics, consent_marketing, consent_partners, amount_cents, payment_status, source, external_id, created_at)
+         VALUES (:id, :o, :e, :f, :l, :m, :zip, 1, 0, 0, 0, 'free', :src, :x, UTC_TIMESTAMP())
+         ON DUPLICATE KEY UPDATE zip = COALESCE(VALUES(zip), zip)`,
+        { id: newId('reg'), o: req.session.orgId, e: e.id, f: p.firstName, l: p.lastName, m: p.email, zip: p.zip, src: source.slice(0, 30), x: p.externalId },
+      );
+    }
+    await events.save(db, req.session.orgId, { ...e, importSources: { ...(e.importSources ?? {}), [source]: { ...link, lastImportAt: new Date().toISOString() } } }, e.version);
+    await audit(db, { orgId: req.session.orgId, userId: req.user.id, action: `import.${source}`, entity: 'event', entityId: e.id, detail: { fetched: raw.length, mapped: people.length, imported }, ip: req.ip });
+    res.json({ ...preview, imported });
   }));
 
   // Send consented participants of an event to HubSpot.

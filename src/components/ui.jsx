@@ -52,7 +52,7 @@ export function StatusPill({ status }) {
 export function EpicChip({ id, long = false }) {
   const d = EPIC_DOMAINS[id];
   if (!d) return null;
-  return <span className={`epic-chip epic-${id}`} title={d.name}><b>{id}</b>{long ? ' ' + d.name : ''}</span>;
+  return <span className={`epic-chip epic-${id}${long ? ' long' : ''}`} title={d.name}><b>{id}</b>{long && <span className="epic-name">{d.name}</span>}</span>;
 }
 
 export function EvidencePill({ level }) {

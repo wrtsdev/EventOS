@@ -36,7 +36,7 @@ export function recommend(event) {
     add('challenges', 'Weekly challenges create reasons to come back.');
   }
   if (type.physical && event.format !== 'virtual') {
-    add('volunteers', 'In-person events need marshals, water and finish-line help.');
+    add('volunteers', type.miles > 0 ? 'In-person events need marshals, water and finish-line help.' : 'In-person events need greeters, check-in and room or booth help.');
     if (type.miles > 0) add('shirts', 'Shirts turn participants into walking ambassadors for the cause.');
   }
   if (Number(event.expected) >= 150) {

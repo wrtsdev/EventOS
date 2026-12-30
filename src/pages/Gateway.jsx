@@ -9,8 +9,9 @@ const CATEGORY_LABELS = {
   registration: 'Registration',
   timing: 'Timing',
   fundraising: 'Fundraising',
-  crm: 'CRM',
+  crm: 'CRM and member databases',
   'participant-app': 'Participant apps',
+  mcp: 'Your own tools (MCP)',
 };
 const STATUS_PILL = { live: ['good', 'Live'], mock: ['warn', 'Demo adapter · sample data'], 'not-connected': ['neutral', 'Not connected'], planned: ['neutral', 'Planned'] };
 
@@ -45,18 +46,18 @@ export default function Gateway() {
       <header className="page-head">
         <div className="eyebrow">Vendor-neutral by design</div>
         <h1>EventOS Intelligence Gateway</h1>
-        <p className="lede">Keep the registration and timing tools you already use. EventOS brings their data into one community record, then turns it into Passport, impact and next steps.</p>
+        <p className="lede">Keep the registration, giving and member tools you already use, for runs and every other kind of 4W event. EventOS brings their data into one community record, then turns it into Passport, impact and next steps.</p>
       </header>
 
       {isLive && (
         <div className="info spread">
-          <span className="min0"><strong>Live connections:</strong> Stripe payments, RunSignup import and HubSpot sync work with your own accounts. Connect them in Settings; the other connectors below are on the roadmap.</span>
+          <span className="min0"><strong>Live connections:</strong> Stripe payments, RunSignup (runs and walks), Zeffy and Givebutter imports, HubSpot sync, and any MCP server you connect work with your own accounts. Connect them in Settings; the rest below are on the roadmap.</span>
           <button className="btn btn-secondary btn-sm" onClick={() => navigate('settings')}>Open Settings</button>
         </div>
       )}
 
       <section className="flow" aria-label="Integration architecture">
-        <div className="flow-tier"><div className="eyebrow">Sources</div>{['Registration', 'Timing', 'Fundraising', 'CRM', 'Participant apps'].map((x) => <span key={x} className="node">{x}</span>)}</div>
+        <div className="flow-tier"><div className="eyebrow">Sources</div>{['Registration and ticketing', 'Timing', 'Giving platforms', 'Member CRMs', 'MCP servers', 'Participant apps'].map((x) => <span key={x} className="node">{x}</span>)}</div>
         <span className="flow-arrow" />
         <div className="flow-tier core"><div className="eyebrow">Adapters · normalize · consent check</div><span className="node">EventOS Integration Gateway</span></div>
         <span className="flow-arrow" />
@@ -83,7 +84,7 @@ export default function Gateway() {
             </Card>
           ))}
         </div>
-        <p className="small muted">{isLive ? 'Statuses below describe the demo adapters. ' : ''}No connector in this list talks to a real service. Demo adapters return sample data in each vendor’s own format so normalization is real; replacing one with a live client does not change any screen.</p>
+        <p className="small muted">{isLive ? 'Statuses below describe the sample adapters on this page; your real connections are in Settings. ' : ''}Nothing on this page talks to a real service. Demo adapters return sample data in each vendor’s own format so normalization is real; replacing one with a live client does not change any screen.</p>
       </section>
 
       <Card title="See normalization work" aside={<button className="btn btn-primary btn-sm" onClick={runImport}>Run sample import</button>}>
