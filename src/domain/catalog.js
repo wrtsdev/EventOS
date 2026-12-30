@@ -26,11 +26,23 @@ export const EVENT_TYPES = [
   { id: 'festival', label: 'Community festival + fun walk', miles: 1, timed: false, physical: true, audience: 'Families, neighbors, local businesses' },
   { id: 'workshop', label: 'Workshop or learning walk', miles: 0, timed: false, physical: true, audience: 'Learners, members, community groups' },
   { id: 'custom', label: 'Custom movement event', miles: 2, timed: false, physical: true, audience: 'Defined by you' },
+  // Gatherings and programs: events that aren't runs or walks. Each leans toward one of the 4Ws.
+  { id: 'health-fair', kind: 'gathering', fits: ['wellness'], label: 'Health fair or wellness clinic', miles: 0, timed: false, physical: true, audience: 'Families, neighbors, patients' },
+  { id: 'money-workshop', kind: 'gathering', fits: ['wealth'], label: 'Financial empowerment workshop', miles: 0, timed: false, physical: true, audience: 'Adults, first-time homebuyers, small businesses' },
+  { id: 'gala', kind: 'gathering', fits: ['wealth'], label: 'Gala or fundraising dinner', miles: 0, timed: false, physical: true, audience: 'Donors, sponsors, community leaders' },
+  { id: 'literacy-night', kind: 'gathering', fits: ['wisdom'], label: 'Literacy night or book event', miles: 0, timed: false, physical: true, audience: 'Readers, families, students' },
+  { id: 'summit', kind: 'gathering', fits: ['wisdom', 'work'], label: 'Summit, panel or speaker series', miles: 0, timed: false, physical: true, audience: 'Members, professionals, community' },
+  { id: 'career-fair', kind: 'gathering', fits: ['work'], label: 'Career fair or hiring event', miles: 0, timed: false, physical: true, audience: 'Job seekers, students, employers' },
+  { id: 'service-day', kind: 'gathering', fits: ['work', 'wellness'], label: 'Volunteer service day', miles: 0, timed: false, physical: true, audience: 'Volunteers, chapters, employee groups' },
+  { id: 'resource-fair', kind: 'gathering', fits: ['wellness', 'wealth', 'wisdom', 'work'], label: 'Community resource fair', miles: 0, timed: false, physical: true, audience: 'Families and neighbors' },
 ];
+
+/** Runs, walks and movement challenges (where race registration tools like RunSignup fit). */
+export const isMovementType = (t) => (t?.kind ?? 'movement') === 'movement';
 
 export const FORMATS = [
   { id: 'physical', label: 'In person', hint: 'Everyone gathers at one place and time' },
-  { id: 'virtual', label: 'Virtual', hint: 'People move on their own schedule and log miles' },
+  { id: 'virtual', label: 'Virtual', hint: 'People join online from anywhere: a livestream, or activity they log on their own schedule' },
   { id: 'hybrid', label: 'Hybrid', hint: 'In-person event plus a virtual option' },
 ];
 

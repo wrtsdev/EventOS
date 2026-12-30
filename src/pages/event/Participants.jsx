@@ -4,6 +4,60 @@ import { api } from '../../api.js';
 import { downloadFile } from '../../native.js';
 import { formatMoney } from '../../domain/metrics.js';
 import { Card, Stat, NoAccess } from '../../components/ui.jsx';
+import { getEventType, isMovementType } from '../../domain/catalog.js';
+
+/** Bring people in from Zeffy, Givebutter or a connected MCP server: preview, then import. */
+function ImportSources({ event, sources, onDone, toast }) {
+  const [pick, setPick] = useState(sources[0]?.id ?? '');
+  const [vals, setVals] = useState({});
+  const [preview, setPreview] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const src = sources.find((x) => x.id === pick);
+  useEffect(() => { setPreview(null); setVals({}); }, [pick]);
+  const run = async (dryRun) => {
+    setBusy(true);
+    try {
+      const r = await api(`/events/${event.id}/import/${encodeURIComponent(pick)}`, { method: 'POST', body: { ...vals, dryRun } });
+      if (dryRun) setPreview(r);
+      else {
+        toast(`${src.label}: ${r.imported} new of ${r.mapped} people imported`);
+        setPreview(null);
+        onDone();
+      }
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const set = (k) => (e) => { setVals((v) => ({ ...v, [k]: e.target.value })); setPreview(null); };
+  if (!sources.length) return <p className="small muted">Connect Zeffy, Givebutter or your CRM’s MCP server in Settings → Integrations to bring in people who registered somewhere else.</p>;
+  return (
+    <div className="stack" style={{ gap: 10 }}>
+      {sources.length > 1 && (
+        <div className="seg" role="group" aria-label="Source">{sources.map((x) => <button key={x.id} aria-pressed={pick === x.id} onClick={() => setPick(x.id)}>{x.label}</button>)}</div>
+      )}
+      {pick === 'zeffy' && <div className="field"><label htmlFor="zf-c">Zeffy campaign ID</label><input id="zf-c" className="input" value={vals.campaignId ?? ''} onChange={set('campaignId')} /><span className="small muted">Imports buyers from that campaign’s completed payments.</span></div>}
+      {pick === 'givebutter' && <div className="field"><label htmlFor="gb-t">Ticket name contains (optional)</label><input id="gb-t" className="input" value={vals.ticketName ?? ''} onChange={set('ticketName')} /><span className="small muted">Leave empty to import every Givebutter ticket holder.</span></div>}
+      {src?.tools && (
+        <>
+          <div className="field"><label htmlFor="mcp-tool">Tool that lists people</label><select id="mcp-tool" className="input" value={vals.tool ?? ''} onChange={set('tool')}><option value="">Choose</option>{src.tools.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}</select></div>
+          <div className="field"><label htmlFor="mcp-args">Tool options (JSON, optional)</label><input id="mcp-args" className="input" placeholder='{"campaign_id": "123"}' value={vals.args ?? ''} onChange={set('args')} /></div>
+        </>
+      )}
+      {preview && (
+        <div className="info small" role="status">
+          Found {preview.fetched} records: <strong>{preview.mapped} people with an email</strong>{preview.skipped ? `, ${preview.skipped} skipped (no email)` : ''}.
+          {preview.sample.length > 0 && ` For example: ${preview.sample.map((p) => `${p.firstName} ${p.lastInitial}.`).join(', ')}.`} Imported people have marketing consent off until they opt in.
+        </div>
+      )}
+      <div className="row" style={{ gap: 8 }}>
+        <button className="btn btn-secondary btn-sm" disabled={busy || (pick === 'zeffy' && !vals.campaignId) || (src?.tools && !vals.tool)} onClick={() => run(true)}>{busy && !preview ? 'Checking…' : 'Preview'}</button>
+        <button className="btn btn-primary btn-sm" disabled={busy || !preview || !preview.mapped} onClick={() => run(false)}>{busy && preview ? 'Importing…' : `Import ${preview?.mapped ?? ''}`}</button>
+      </div>
+    </div>
+  );
+}
 
 const PAY_TONE = { free: 'neutral', paid: 'good', pending: 'warn', failed: 'bad', refunded: 'neutral' };
 
@@ -14,9 +68,22 @@ export default function Participants({ event }) {
   const [q, setQ] = useState('');
   const [rs, setRs] = useState({ raceId: '', eventId: '' });
   const [busy, setBusy] = useState('');
+  const [conn, setConn] = useState(null);
   const canView = can('participants.view');
   const canEdit = can('event.edit');
   const canCheckIn = canEdit || can('workforce.edit');
+
+  useEffect(() => {
+    if (isLive && canEdit) api('/integrations').then(setConn).catch(() => setConn(null));
+  }, [isLive, canEdit]);
+  const movement = isMovementType(getEventType(event.typeId));
+  const connected = (id) => Boolean(conn?.integrations?.find((i) => i.id === id)?.connected);
+  // RunSignup is for runs and walks; it stays available elsewhere only if this event already used it.
+  const showRunSignup = movement || Boolean(event.runsignup);
+  const otherSources = [
+    ...['zeffy', 'givebutter'].filter(connected).map((id) => ({ id, label: id === 'zeffy' ? 'Zeffy' : 'Givebutter' })),
+    ...(conn?.mcpServers ?? []).map((m) => ({ id: m.id, label: m.name, tools: m.tools })),
+  ];
 
   const load = useCallback(async () => {
     try {
@@ -108,7 +175,7 @@ export default function Participants({ event }) {
 
       <Card title="Everyone registered" aside={<input className="input" style={{ maxWidth: 220 }} placeholder="Search name, email, team" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search participants" />}>
         {list === null ? <p className="muted">Loading…</p> : !list.length ? (
-          <p className="muted">No registrations yet. Publish the event page (Reports → Event page) and share the link, or import from RunSignup below.</p>
+          <p className="muted">No registrations yet. Publish the event page (Reports → Event page) and share the link, or import people from another platform below.</p>
         ) : (
           <div className="table-wrap">
             <table className="t">
@@ -134,14 +201,17 @@ export default function Participants({ event }) {
 
       {canEdit && (
         <div className="grid-2">
-          <Card title="Import from RunSignup">
+          <Card title="Import from another platform">
+            <ImportSources event={event} sources={otherSources} onDone={() => { load(); loadRows(event.id, true); }} toast={toast} />
+          </Card>
+          {showRunSignup && <Card title="Import from RunSignup">
             <p className="small muted">Already selling on RunSignup? Pull those registrations in. Re-running only adds new people.</p>
             <div className="row" style={{ alignItems: 'flex-end', marginTop: 10 }}>
               <div className="field" style={{ flex: 1, minWidth: 110 }}><label htmlFor="rs-race">Race ID</label><input id="rs-race" className="input" inputMode="numeric" value={rs.raceId} onChange={(e) => setRs((x) => ({ ...x, raceId: e.target.value.trim() }))} /></div>
               <div className="field" style={{ flex: 1, minWidth: 110 }}><label htmlFor="rs-ev">Event ID</label><input id="rs-ev" className="input" inputMode="numeric" value={rs.eventId} onChange={(e) => setRs((x) => ({ ...x, eventId: e.target.value.trim() }))} /></div>
               <button className="btn btn-secondary btn-sm" disabled={busy === 'runsignup' || !rs.raceId || !rs.eventId} onClick={runImport}>{busy === 'runsignup' ? 'Importing…' : 'Import'}</button>
             </div>
-          </Card>
+          </Card>}
           <Card title="Sync to HubSpot">
             <p className="small muted">Sends participants who agreed to marketing email to your HubSpot contacts, with event, ZIP and 4W interests. Others are never sent.</p>
             <button className="btn btn-secondary btn-sm" style={{ marginTop: 10 }} disabled={busy === 'hubspot'} onClick={runSync}>{busy === 'hubspot' ? 'Syncing…' : 'Sync consented contacts'}</button>

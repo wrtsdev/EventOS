@@ -7,7 +7,7 @@ export default function More() {
   const links = [
     ...(isLive && me?.user?.isPlatformAdmin ? [['admin', 'WRTS admin', 'shield', 'Every organization, plans and owner accounts']] : []),
     ['settings', 'Settings and roles', 'tiers', 'Plan, assistant, EPIC weights, demo roles'],
-    ['gateway', 'Integrations', 'plug', 'Registration, timing, HubSpot'],
+    ['gateway', 'Integrations', 'plug', 'Registration, giving, CRMs, MCP'],
     ['privacy', 'Privacy and consent', 'lock', 'How participant data is used'],
     ['plans', 'Plans', 'flag', 'Community, Pro, Enterprise'],
   ];

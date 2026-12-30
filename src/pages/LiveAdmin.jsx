@@ -4,19 +4,7 @@ import { api } from '../api.js';
 import { ROLES } from '../domain/access.js';
 import { Card } from '../components/ui.jsx';
 
-const FIELD_LABELS = {
-  secretKey: ['Secret key', 'Starts with sk_live_ (or sk_test_ while testing). Stripe Dashboard → Developers → API keys.'],
-  webhookSecret: ['Webhook signing secret', 'Starts with whsec_. Create the webhook below first, then paste its secret here.'],
-  apiKey: ['API key', 'RunSignup → Partner/Affiliate → API keys.'],
-  apiSecret: ['API secret', ''],
-  accessToken: ['Private app access token', 'HubSpot → Settings → Integrations → Private apps. Scopes: crm.objects.contacts read/write, crm.schemas.contacts write.'],
-};
-const PROVIDER_FIELDS = { stripe: ['secretKey', 'webhookSecret'], runsignup: ['apiKey', 'apiSecret'], hubspot: ['accessToken'] };
-const PROVIDER_BLURB = {
-  stripe: 'Collects registration fees and donations through Stripe Checkout. Money goes straight to your Stripe account.',
-  runsignup: 'Import registrations from races you already sell on RunSignup.',
-  hubspot: 'Send participants who opted in to marketing email to your HubSpot contacts.',
-};
+import { CONNECTOR_GROUPS, CONNECTORS, FIELD_LABELS } from '../integrations/catalog.js';
 
 function copyText(t, toast) {
   try {
@@ -105,6 +93,65 @@ export function TeamCard() {
   );
 }
 
+function McpSection({ data, admin, load, toast }) {
+  const [form, setForm] = useState({ name: '', url: '', token: '' });
+  const [busy, setBusy] = useState('');
+  const add = async (e) => {
+    e.preventDefault();
+    setBusy('add');
+    try {
+      const r = await api('/integrations/mcp', { method: 'POST', body: form });
+      toast(`Connected · ${r.tools.length} tools found`);
+      setForm({ name: '', url: '', token: '' });
+      load();
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      setBusy('');
+    }
+  };
+  const refresh = async (id) => {
+    setBusy(id);
+    try {
+      const r = await api(`/integrations/${encodeURIComponent(id)}/refresh`, { method: 'POST', body: {} });
+      toast(`${r.tools.length} tools`);
+      load();
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      setBusy('');
+    }
+  };
+  const remove = (id) => {
+    if (!window.confirm('Disconnect this MCP server? Its saved token is deleted.')) return;
+    api(`/integrations/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(load).catch((err) => toast(err.message));
+  };
+  return (
+    <div className="stack" style={{ gap: 10 }}>
+      <p className="small muted">Keep members in a CRM or tool EventOS doesn’t connect to yet? If it has an MCP server (its own, or through a connector platform), connect it here. EventOS lists its tools and can import people from tools that read data. It never runs tools that change your data.</p>
+      {data.mcpServers.map((m) => (
+        <div key={m.id} className="stack" style={{ gap: 6, padding: 12, border: '1px solid var(--line)', borderRadius: 'var(--r-sm)' }}>
+          <div className="spread">
+            <div className="min0"><strong>{m.name}</strong> <span className="pill good">Connected</span><div className="small muted" style={{ overflowWrap: 'anywhere' }}>{m.serverName ? `${m.serverName} · ` : ''}{m.url}</div></div>
+            {admin && <span className="row" style={{ gap: 6 }}><button className="btn btn-ghost btn-sm" onClick={() => remove(m.id)}>Disconnect</button><button className="btn btn-secondary btn-sm" disabled={busy === m.id} onClick={() => refresh(m.id)}>Refresh tools</button></span>}
+          </div>
+          <details><summary className="small">{m.tools.length} tools</summary><ul className="list-plain small" style={{ marginTop: 6, gap: 4 }}>{m.tools.map((t) => <li key={t.name}><code>{t.name}</code>{t.description ? ` · ${t.description}` : ''}</li>)}</ul></details>
+        </div>
+      ))}
+      {admin && (
+        <form className="stack" style={{ gap: 8 }} onSubmit={add}>
+          <div className="form-grid">
+            <div className="field"><label htmlFor="mcp-name">Name</label><input id="mcp-name" className="input" placeholder="Our CRM" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
+            <div className="field"><label htmlFor="mcp-url">Server address</label><input id="mcp-url" className="input" inputMode="url" placeholder="https://…/mcp" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value.trim() })} /></div>
+            <div className="field full"><label htmlFor="mcp-token">Access token (if the server needs one)</label><input id="mcp-token" className="input" type="password" autoComplete="off" value={form.token} onChange={(e) => setForm({ ...form, token: e.target.value.trim() })} /><span className="small muted">Sent as a bearer token. Stored encrypted and never shown again.</span></div>
+          </div>
+          <div><button className="btn btn-primary btn-sm" disabled={busy === 'add' || !form.name || !form.url}>{busy === 'add' ? 'Checking…' : 'Connect MCP server'}</button></div>
+        </form>
+      )}
+    </div>
+  );
+}
+
 export function IntegrationsCard() {
   const { can, toast } = useStore();
   const admin = can('org.admin');
@@ -135,46 +182,59 @@ export function IntegrationsCard() {
     api(`/integrations/${id}`, { method: 'DELETE' }).then(load).catch((e) => toast(e.message));
   };
 
+  const row = (i) => {
+    const c = CONNECTORS.find((x) => x.id === i.id);
+    const planned = i.status === 'planned';
+    return (
+      <section key={i.id} className="stack" style={{ gap: 8, paddingBottom: 12, borderBottom: '1px solid var(--line)' }}>
+        <div className="spread">
+          <div className="min0">
+            <strong>{i.label}</strong>{' '}
+            <span className={`pill ${i.connected ? 'good' : planned ? 'plain neutral' : 'neutral'}`}>{i.connected ? 'Connected' : planned ? 'Coming next' : 'Not connected'}</span>
+            {i.movementOnly && <span className="pill plain neutral" style={{ marginLeft: 6 }}>Runs and walks</span>}
+            <div className="small muted">{c?.blurb}{planned ? ' Until then, connect it through an MCP server below if it has one.' : ''}{i.connected && i.settings?.last4?.length ? ` Key ends ${i.settings.last4[0]}.` : ''}</div>
+          </div>
+          {admin && !planned && (
+            <span className="row" style={{ gap: 6 }}>
+              {i.connected && <button className="btn btn-ghost btn-sm" onClick={() => disconnect(i.id)}>Disconnect</button>}
+              <button className="btn btn-secondary btn-sm" onClick={() => { setOpen(open === i.id ? null : i.id); setVals({}); }}>{i.connected ? 'Update keys' : 'Connect'}</button>
+            </span>
+          )}
+        </div>
+        {i.id === 'stripe' && (
+          <div className="small muted stack" style={{ gap: 6 }}>
+            <span>Webhook endpoint: add it in Stripe → Developers → Webhooks for <code>checkout.session.completed</code> and <code>checkout.session.expired</code>.</span>
+            <span className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+              <code className="copy-code" style={{ flex: 1, minWidth: 0 }}>{data.webhookUrl}</code>
+              <button className="btn btn-secondary btn-sm" onClick={() => copyText(data.webhookUrl, toast)}>Copy</button>
+            </span>
+          </div>
+        )}
+        {open === i.id && c?.fields && (
+          <form className="stack" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); save(i.id); }}>
+            {c.fields.map((f) => (
+              <div key={f} className="field">
+                <label htmlFor={`${i.id}-${f}`}>{FIELD_LABELS[f][0]}</label>
+                <input id={`${i.id}-${f}`} className="input" type="password" autoComplete="off" value={vals[f] ?? ''} onChange={(e) => setVals((v) => ({ ...v, [f]: e.target.value.trim() }))} />
+                {FIELD_LABELS[f][1] && <span className="small muted">{FIELD_LABELS[f][1]}</span>}
+              </div>
+            ))}
+            <div className="row"><button className="btn btn-primary btn-sm" disabled={busy}>{busy ? 'Checking…' : 'Verify and save'}</button><span className="small muted">Keys are checked with the service, then stored encrypted. They are never shown again.</span></div>
+          </form>
+        )}
+      </section>
+    );
+  };
+
   return (
     <Card title="Connected services">
       {!data ? <p className="muted">Loading…</p> : data.error ? <p className="muted">{data.error}</p> : (
-        <div className="stack">
-          {data.integrations.map((i) => (
-            <section key={i.id} className="stack" style={{ gap: 8, paddingBottom: 12, borderBottom: '1px solid var(--line)' }}>
-              <div className="spread">
-                <div className="min0">
-                  <strong>{i.label}</strong> <span className={`pill ${i.connected ? 'good' : 'neutral'}`}>{i.connected ? 'Connected' : 'Not connected'}</span>
-                  <div className="small muted">{PROVIDER_BLURB[i.id]}{i.connected && i.settings?.last4?.length ? ` Key ends ${i.settings.last4[0]}.` : ''}</div>
-                </div>
-                {admin && (
-                  <span className="row" style={{ gap: 6 }}>
-                    {i.connected && <button className="btn btn-ghost btn-sm" onClick={() => disconnect(i.id)}>Disconnect</button>}
-                    <button className="btn btn-secondary btn-sm" onClick={() => { setOpen(open === i.id ? null : i.id); setVals({}); }}>{i.connected ? 'Update keys' : 'Connect'}</button>
-                  </span>
-                )}
-              </div>
-              {i.id === 'stripe' && (
-                <div className="small muted stack" style={{ gap: 6 }}>
-                  <span>Webhook endpoint: add it in Stripe → Developers → Webhooks for <code>checkout.session.completed</code> and <code>checkout.session.expired</code>.</span>
-                  <span className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
-                    <code className="copy-code" style={{ flex: 1, minWidth: 0 }}>{data.webhookUrl}</code>
-                    <button className="btn btn-secondary btn-sm" onClick={() => copyText(data.webhookUrl, toast)}>Copy</button>
-                  </span>
-                </div>
-              )}
-              {open === i.id && (
-                <form className="stack" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); save(i.id); }}>
-                  {PROVIDER_FIELDS[i.id].map((f) => (
-                    <div key={f} className="field">
-                      <label htmlFor={`${i.id}-${f}`}>{FIELD_LABELS[f][0]}</label>
-                      <input id={`${i.id}-${f}`} className="input" type="password" autoComplete="off" value={vals[f] ?? ''} onChange={(e) => setVals((v) => ({ ...v, [f]: e.target.value.trim() }))} />
-                      {FIELD_LABELS[f][1] && <span className="small muted">{FIELD_LABELS[f][1]}</span>}
-                    </div>
-                  ))}
-                  <div className="row"><button className="btn btn-primary btn-sm" disabled={busy}>{busy ? 'Checking…' : 'Verify and save'}</button><span className="small muted">Keys are checked with the service, then stored encrypted. They are never shown again.</span></div>
-                </form>
-              )}
-            </section>
+        <div className="stack-lg">
+          {CONNECTOR_GROUPS.map((g) => (
+            <div key={g.id} className="stack" style={{ gap: 10 }}>
+              <h3 className="eyebrow">{g.label}</h3>
+              {g.id === 'mcp' ? <McpSection data={data} admin={admin} load={load} toast={toast} /> : data.integrations.filter((i) => i.group === g.id).map(row)}
+            </div>
           ))}
           {!admin && <p className="small muted">Only the organization owner can connect services.</p>}
         </div>

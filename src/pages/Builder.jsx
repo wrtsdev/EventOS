@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useStore } from '../store.jsx';
-import { PURPOSES, EVENT_TYPES, FORMATS, EXPERIENCE_FEATURES, getEventType, getPurpose } from '../domain/catalog.js';
+import { PURPOSES, EVENT_TYPES, FORMATS, EXPERIENCE_FEATURES, getEventType, getPurpose, isMovementType } from '../domain/catalog.js';
 import { FOUR_W_LIST, FOUR_WS, suggestFourWs } from '../domain/fourW.js';
 import { recommend, readiness, volunteerNeed, applicableChecklist } from '../domain/blueprint.js';
 import { EPIC_ORDER } from '../domain/epic.js';
@@ -90,7 +90,8 @@ export default function Builder({ templateId }) {
   const chooseType = (id) => {
     const t = getEventType(id);
     const format = id === 'virtual' || id === 'wellness-challenge' || id === 'team-challenge' ? 'virtual' : id === 'hybrid' ? 'hybrid' : draft.format;
-    set({ typeId: id, format, name: draft.name || (draft.fourWs[0] ? `Community ${FOUR_WS[draft.fourWs[0]].name} ${t.label.replace(' walk/run', '')}` : '') });
+    const short = isMovementType(t) ? t.label.replace(' walk/run', '') : t.label.split(/ or |,/)[0];
+    set({ typeId: id, format, name: draft.name || (draft.fourWs[0] ? (isMovementType(t) ? `Community ${FOUR_WS[draft.fourWs[0]].name} ${short}` : `Community ${short}`) : '') });
   };
 
   const create = () => {
@@ -185,16 +186,25 @@ export default function Builder({ templateId }) {
         <div className="stack-lg">
           <div className="stack" style={{ gap: 8 }}>
             <h2>Choose the experience</h2>
-            <p className="muted">What will people do together?</p>
+            <p className="muted">What will people do together? Not every event is a run: choose a gathering for workshops, fairs, galas and service days.</p>
           </div>
-          <div className="choices" role="group" aria-label="Event type">
-            {EVENT_TYPES.map((t) => (
-              <button key={t.id} className="choice" aria-pressed={draft.typeId === t.id} onClick={() => chooseType(t.id)}>
-                <span className="ct">{t.label}</span>
-                <span className="ch">{t.audience}</span>
-              </button>
-            ))}
-          </div>
+          {[['movement', 'Runs, walks and movement challenges'], ['gathering', 'Gatherings and programs']].map(([kind, title]) => (
+            <div key={kind} className="stack" style={{ gap: 10 }}>
+              <h3 className="eyebrow">{title}</h3>
+              <div className="choices" role="group" aria-label={title}>
+                {EVENT_TYPES.filter((t) => (t.kind ?? 'movement') === kind).map((t) => {
+                  const fit = (t.fits ?? []).filter((w) => draft.fourWs.includes(w));
+                  return (
+                    <button key={t.id} className="choice" aria-pressed={draft.typeId === t.id} onClick={() => chooseType(t.id)}>
+                      <span className="ct">{t.label}</span>
+                      <span className="ch">{t.audience}</span>
+                      {fit.length > 0 && t.fits.length < 4 && <span className="ch" style={{ color: 'var(--accent)', fontWeight: 700 }}>Fits your {fit.map((w) => FOUR_WS[w].name).join(' + ')} focus</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
           <div className="field">
             <label>Where does it happen?</label>
             <div className="seg" role="group" aria-label="Format">

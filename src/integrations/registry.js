@@ -109,7 +109,10 @@ export const ADAPTERS = [
   planned('movemint', 'Movemint', 'registration', ['Import registrations', 'Import fundraising']),
   planned('other-registration', 'Other registration (CSV)', 'registration', ['Upload a spreadsheet of registrants']),
   genericTiming,
-  planned('givebutter', 'Fundraising platform', 'fundraising', ['Import pages and gifts'], 'planned'),
+  planned('zeffy', 'Zeffy', 'fundraising', ['Import ticket buyers by campaign (live in Settings)']),
+  planned('givebutter', 'Givebutter', 'fundraising', ['Import ticket holders (live in Settings)']),
+  planned('crm-npsp', 'Salesforce Nonprofit Cloud, Bloomerang, Neon CRM', 'crm', ['Members and donors (connect through MCP today)'], 'planned'),
+  planned('mcp', 'Any MCP server', 'mcp', ['List tools', 'Import people from read-only tools (live in Settings)']),
   planned('hubspot', 'HubSpot', 'crm', ['Export participants', 'Sync lists and properties', 'Trigger workflows'], 'mock'),
   planned('strava', 'Fitness apps (Strava, Apple Health)', 'participant-app', ['Import logged miles for virtual events'], 'planned'),
 ];
